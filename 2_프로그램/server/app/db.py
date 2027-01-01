@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS answers (
     chosen INTEGER NOT NULL, correct INTEGER, at TEXT NOT NULL,   -- correct NULL = 모의고사 채점 전
     PRIMARY KEY (session_id, question_id)
 );
+CREATE TABLE IF NOT EXISTS users (sub TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS logins (token TEXT PRIMARY KEY, sub TEXT NOT NULL REFERENCES users(sub), expires_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_answers_q ON answers(question_id, at);
 """
 

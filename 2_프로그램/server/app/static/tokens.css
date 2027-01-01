@@ -1,8 +1,8 @@
 /* 색·간격 기준값. 디자인 기준: unslop (Damir Sokolovsky, github.com/heydamir/unslop, CC BY 4.0)
    방향: OMR 답안지. 흰 종이, 붉은 인쇄선, 컴퓨터용 사인펜의 검정. 붉은 선은 답안 표시에만 쓴다
-   간격 4px 격자 · 모서리 4/8/12 · 굵기 400/600 */
+   간격 4px 격자 · 모서리 4/8/12 · 굵기 400/500 */
 :root {
-  color-scheme: light dark;
+  color-scheme: light dark; --ease: cubic-bezier(.22, 1, .36, 1);
   --bg: #faf8f8; --card: #fff; --raised: #f3eff0; --text: #1f1d22; --text-2: #504b54; --muted: #6f6973;
   --line: rgba(31, 29, 34, .12); --line-2: rgba(31, 29, 34, .28);
   --ink: #1f1d22; --on-ink: #fff; --omr: #b8375c; --omr-line: #dfa3b3; --omr-bg: #fdf3f5;

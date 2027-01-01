@@ -40,5 +40,6 @@ def fake_fetch(path, **params):
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
     monkeypatch.setattr(qnet, "fetch", fake_fetch)
+    monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "")
     with TestClient(main.app) as c:
         yield c

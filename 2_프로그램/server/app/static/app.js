@@ -9,6 +9,7 @@ const codeOnly = s => [...esc(s).matchAll(CODE)].map(m => `<pre class="code" tab
 const day = s => s ? `${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일` : "";
 const fullDay = s => s ? `${s.slice(0, 4)}년 ${day(s)}` : "";
 const span = e => e.start === e.end ? fullDay(e.start) : `${fullDay(e.start)} ~ ${day(e.end)}`;
+const near = (e, today) => { const y = s => s.slice(0, 4) === today.slice(0, 4) ? day(s) : fullDay(s); return e.start === e.end ? y(e.start) : `${y(e.start)} ~ ${e.start.slice(0, 7) === e.end.slice(0, 7) ? `${+e.end.slice(8)}일` : day(e.end)}`; };
 const diff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const dday = n => n > 0 ? `D-${n}` : n === 0 ? "D-Day" : "지난 시험";
 let exams = [], current = localStorage.getItem("exam"), timer = null, viewNo = 0, keyHandler = null;
@@ -46,8 +47,9 @@ const noExam = `<div class="card empty"><p>준비할 시험을 먼저 골라 주
 const head = (t, p = "", right = "") => `<div class="head"><div><h1>${esc(t)}</h1>${p ? `<p>${p}</p>` : ""}</div>${right}</div>`;
 
 /* ---------- 오늘 ---------- */
+const tens = list => Array.from({ length: Math.ceil(list.length / 10) }, (_, i) => `<span>${list.slice(i * 10, i * 10 + 10).map(c => `<i class="${c}"></i>`).join("")}</span>`).join("");
 function sheet(subjects) {
-  return `<div class="sheet">${subjects.map(s => `<div><b>${esc(s.name)}</b><span class="marks" aria-hidden="true">${s.marks.slice(0, 60).map(m => `<i class="${m === null ? "" : m ? "r" : "w"}"></i>`).join("")}</span><span class="n">${s.right}/${s.total} 맞힘</span></div>`).join("")}</div>
+  return `<div class="sheet">${subjects.map(s => `<div><b>${esc(s.name)}</b><span class="marks" aria-hidden="true">${tens(s.marks.map(m => m === null ? "" : m ? "r" : "w"))}</span><span class="n"><b>${s.right}</b> / ${s.total}</span></div>`).join("")}</div>
   <div class="legend marks"><span><i class="r"></i>맞힘</span><span><i class="w"></i>틀림</span><span><i></i>안 풂</span></div>`;
 }
 async function today() {
@@ -56,15 +58,16 @@ async function today() {
   const p = o.plan.find(x => x.day === o.today);
   const html = head(o.qual.name, esc(e.stage) + " 준비", left === null ? `<a class="button secondary" href="#/mine">시험일 정하기</a>` : `<div class="dday"><b>${dday(left)}</b><span>${fullDay(e.exam_date)}</span></div>`) +
     (o.open_mock ? `<p class="note">풀던 모의고사가 있습니다. <a href="#/session/${o.open_mock}">이어서 풀기</a></p>` : "") +
-    (p ? `<div class="card bar between"><div><span class="tag">${esc(p.phase)}</span> <b>${esc(p.subjects.join(", ") || p.task)}</b><div class="muted">${p.subjects.length ? esc(p.task) + ". " : ""}오늘 ${o.solved_today}문제 풀었습니다</div></div><label class="bar"><input type="checkbox" id="done" ${p.done ? "checked" : ""}> 오늘 계획 끝냄</label></div>` : "") +
     (!p && o.plan[0]?.day > o.today ? `<p class="note">학습 계획은 ${day(o.plan[0].day)}에 시작합니다. 먼저 풀어 봐도 됩니다.</p>` : "") +
-    `<section class="grid">
-      <div class="card"><h2>이어서 풀기</h2><p>${o.practical?.drawing && p?.subjects[0] === o.practical.drawing ? "도면 과제 1개" : `안 푼 문제부터 ${e.daily}개`}</p><button data-start="practice" data-count="${e.daily}" ${p?.subjects.length === 1 && o.subjects.some(s => s.name === p.subjects[0]) ? `data-subject="${esc(p.subjects[0])}"` : ""} ${o.questions ? "" : "disabled"}>시작</button></div>
-      <div class="card"><h2>오답 복습</h2><p>${o.review_due ? `오늘 다시 볼 문제 ${o.review_due}개` : o.review_waiting ? `오늘은 없습니다. ${o.review_waiting}개가 차례를 기다립니다` : "틀린 문제가 여기에 모입니다"}</p><button class="secondary" data-start="review" data-count="50" ${o.review_due ? "" : "disabled"}>복습</button></div>
-      <div class="card"><h2>모의고사</h2><p>${o.mocks[0] ? `최근 ${o.mocks[0].score}점, ${o.mocks[0].passed ? "합격선 통과" : "합격선 미달"}` : o.practical ? `필답형 ${o.practical.minutes}분. 쓰고 나서 스스로 채점합니다` : "실제 시험 속도로 시간을 잽니다"}</p><button class="secondary" data-start="mock" ${o.questions ? "" : "disabled"}>응시</button></div>
-    </section>
+    `<div class="todo">
+      <div class="card main"><div class="muted">${p ? `오늘 계획 · ${esc(p.phase)}` : "이어서 풀기"}</div><h2>${p ? esc(p.subjects.join(", ") || p.task) : "안 푼 문제부터"}</h2>
+        <p class="figure"><b>${o.solved_today}</b><span>/ ${e.daily}문제</span></p><p class="muted">오늘 푼 문제</p>
+        <div class="bar between"><button data-start="practice" data-count="${e.daily}" ${p?.subjects.length === 1 && o.subjects.some(s => s.name === p.subjects[0]) ? `data-subject="${esc(p.subjects[0])}"` : ""} ${o.questions ? "" : "disabled"}>${o.practical?.drawing && p?.subjects[0] === o.practical.drawing ? "도면 과제 시작" : o.solved_today >= e.daily ? `${e.daily}문제 더 풀기` : `${e.daily}문제 풀기`}</button>${p ? `<label class="bar"><input type="checkbox" class="fill" id="done" ${p.done ? "checked" : ""}>오늘 계획 끝냄</label>` : ""}</div></div>
+      <div class="card side"><div><h2>오답 복습</h2><p>${o.review_due ? `오늘 다시 볼 문제 ${o.review_due}개` : o.review_waiting ? `오늘은 없음, ${o.review_waiting}개 대기` : "틀린 문제가 모이는 곳"}</p></div><button class="secondary" data-start="review" data-count="50" ${o.review_due ? "" : "disabled"}>복습</button></div>
+      <div class="card side"><div><h2>모의고사</h2><p>${o.mocks[0] ? `최근 ${o.mocks[0].score}점, ${o.mocks[0].passed ? "합격선 통과" : "합격선 미달"}` : o.practical ? `필답형 ${o.practical.minutes}분, 스스로 채점` : "실제 시험과 같은 시간"}</p></div><button class="secondary" data-start="mock" ${o.questions ? "" : "disabled"}>응시</button></div>
+    </div>
     <section><h2>내 답안지</h2>${o.subjects.length ? sheet(o.subjects) : `<div class="card empty"><p>이 시험은 아직 문제가 없습니다. 가지고 있는 문제를 넣으면 풀이와 복습이 시작됩니다.</p><a class="button" href="#/bank">문제 넣기</a></div>`}</section>
-    <section><h2>다가오는 일정</h2>${o.schedule_stale ? `<p class="note">Q-net에 연결하지 못했습니다. 저장해 둔 일정이 있으면 그것을 보여 줍니다.</p>` : ""}${o.upcoming.length ? `<div class="rows">${o.upcoming.slice(0, 6).map(u => `<div><div>${esc(u.stage)} ${esc(u.kind)}<small>${esc(u.round)}</small></div><span>${span(u)}</span></div>`).join("")}</div>` : `<p class="muted">공개된 다음 일정이 없습니다. 새 회차가 공고되면 여기에 나옵니다.</p>`}</section>`;
+    <section><h2>다가오는 일정</h2>${o.schedule_stale ? `<p class="note">Q-net에 연결하지 못했습니다. 저장해 둔 일정이 있으면 그것을 보여 줍니다.</p>` : ""}${o.upcoming.length ? `<div class="rows dates">${o.upcoming.slice(0, 6).map(u => `<div><span class="chip ${evClass(u)}">${esc(u.stage)} ${esc(u.kind)}</span><span>${near(u, o.today)}</span><small>${esc(u.round.replace(/^\d{4}년도?\s*(정기\s*)?/, ""))}</small><span class="left">${u.start <= o.today ? "진행 중" : `D-${diff(o.today, u.start)}`}</span></div>`).join("")}</div><p><a href="#/calendar">전체 시험 일정</a></p>` : `<p class="muted">공개된 다음 일정이 없습니다. 새 회차가 공고되면 여기에 나옵니다.</p>`}</section>`;
   return [html, () => {
     starters();
     on("#done", async el => { try { await api(`/exams/${current}/plan-done`, "POST", { day: o.today, done: el.checked }); } catch (x) { el.checked = !el.checked; throw x; } }, "change");
@@ -89,7 +92,7 @@ async function find(_, qs) {
       <select name="grade" aria-label="등급">${opt("", grade, "전체 등급")}${["기술사", "기능장", "기사", "산업기사", "기능사", "서비스", "전문자격"].map(g => opt(g, grade)).join("")}</select>
       <select name="field" aria-label="분야">${opt("", field, "전체 분야")}${d.fields.map(f => opt(f, field)).join("")}</select><button>찾기</button></form>
     <p class="muted">${d.total}개 종목</p>
-    ${d.items.length ? `<div class="rows">${d.items.map(i => `<a class="row" href="#/qual/${esc(i.jm_cd)}"><div>${esc(i.name)}<small>${esc([i.kind === "국가전문자격" ? "전문자격" : i.grade, i.field, i.subfield].filter((x, n, a) => x && a.indexOf(x) === n).join(" · "))}</small></div><span class="bar">${i.questions ? `<span class="tag">문제 ${i.questions}</span>` : ""}${i.mine ? `<span class="tag ok">준비 중</span>` : ""}</span></a>`).join("")}</div>` : `<div class="card empty">맞는 종목이 없습니다. 이름을 줄이거나 등급을 전체로 바꿔 보세요.</div>`}
+    ${d.items.length ? `<div class="rows">${d.items.map(i => `<a class="row find" href="#/qual/${esc(i.jm_cd)}"><span>${esc(i.name)}</span><small>${i.kind === "국가전문자격" ? "전문자격" : esc(i.grade)}</small><small>${esc([...new Set([i.field, i.subfield].filter(Boolean))].join(" · "))}</small><span class="bar">${i.questions ? `<span class="tag">문제 ${i.questions}</span>` : ""}${i.mine ? `<span class="tag ok">준비 중</span>` : ""}</span></a>`).join("")}</div>` : `<div class="card empty">맞는 종목이 없습니다. 이름을 줄이거나 등급을 전체로 바꿔 보세요.</div>`}
     ${pages > 1 ? `<p class="bar">${page > 1 ? `<a class="button secondary" href="${esc(link(page - 1))}">이전</a>` : ""}<span class="muted">${page} / ${pages}</span>${page < pages ? `<a class="button secondary" href="${esc(link(page + 1))}">다음</a>` : ""}</p>` : ""}`, () => {
     on("#f", el => go("#/find?" + new URLSearchParams(new FormData(el))), "submit");
     on("#f select", el => el.form.requestSubmit(), "change");
@@ -105,7 +108,7 @@ async function qual([code]) {
     w.minutes_per_subject ? ["시간", `과목당 ${w.minutes_per_subject}분`] : w.minutes && ["시간", `${w.minutes}분`], w.subject_floor && ["합격", `과목당 ${w.subject_floor}점, 평균 ${w.average}점 이상`], d.practical && ["실기", `필답형 ${d.practical.minutes}분 ${d.practical.points}점${d.practical.drawing ? `, 작업형 도면 ${d.practical.drawing_minutes}분 ${d.practical.drawing_points}점, 합계` : ","} 60점 이상`], d.info.data?.fee && ["수수료(원)", d.info.data.fee.replace(/\d{4,}/g, n => (+n).toLocaleString())]].filter(Boolean);
   return [head(q.name, esc([q.kind, q.kind === "국가전문자격" ? "" : q.grade, q.subfield].filter(Boolean).join(" · ")), `<div class="bar">${q.has_practical ? (q.mine_practical ? `<button class="secondary" data-use="P">실기 공부하기</button>` : `<button class="secondary" data-add="P">실기 넣기</button>`) : ""}${q.mine ? `<button data-use="">${q.has_practical ? "필기 공부하기" : "이 시험 공부하기"}</button>` : `<button data-add="">${q.has_practical ? "필기 넣기" : "내 시험에 넣기"}</button>`}</div>`) +
     (d.schedule.stale || d.info.stale ? `<p class="note">Q-net에 연결하지 못했습니다. 저장해 둔 내용이 있으면 그것을 보여 줍니다.</p>` : "") +
-    (facts.length ? `<div class="rows">${facts.map(([k, v]) => `<div><span class="muted">${k}</span><span>${esc(v)}</span></div>`).join("")}</div>` : "") +
+    (facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "") +
     (d.info.criteria ? `<p class="note">${+d.info.criteria.from.slice(0, 4)}년부터 바뀐 출제기준(${esc(d.info.criteria.from)} ~ ${esc(d.info.criteria.to)})의 필기 구성입니다. 아래 종목 안내는 Q-net이 바꾸기 전 글이라 과목이 다를 수 있습니다.</p>` : "") +
     `<section><h2>시험 일정</h2>${live.length ? table(live) : `<p class="muted">공개된 다음 일정이 없습니다. 새 회차가 공고되면 여기에 나옵니다.</p>`}${old.length ? `<details><summary>지난 회차 ${old.length}개</summary>${table(old)}</details>` : ""}</section>
     <section><h2>종목 안내</h2>${(d.info.data?.sections || []).map(s => `<details><summary>${esc(s.title)}</summary><p class="pre">${esc(s.text)}</p></details>`).join("") || `<p class="muted">Q-net이 제공하는 안내가 없습니다.</p>`}</section>`, () => {
@@ -214,12 +217,12 @@ async function mine() {
   const prac = current.endsWith("P"), tests = o.upcoming.filter(u => u.kind === "시험" && (prac || !o.has_practical || u.stage !== "실기"));
   const stages = prac ? ["실기"] : [...new Set(["필기", ...tests.map(t => t.stage), e.stage])];
   const other = prac || !o.has_practical ? "" : exams.some(x => x.jm_cd === current + "P") ? "" : `<p class="bar"><button class="secondary" id="practical">실기도 준비하기</button><span class="muted">필기와 따로 시험일과 계획을 둡니다</span></p>`;
-  return [head(o.qual.name + (prac ? " 실기" : ""), "시험일을 정하면 학습 계획이 만들어집니다") + `<form id="f" class="card">
+  return [head(o.qual.name + (prac ? " 실기" : ""), "시험일을 정하면 학습 계획이 만들어집니다") + `<form id="f" class="card form">
     <div class="field"><label for="stage">준비하는 시험</label><select id="stage" name="stage">${stages.map(s => `<option ${s === e.stage ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
     <div class="field"><label for="exam_date">시험일</label><input type="date" id="exam_date" name="exam_date" value="${esc(e.exam_date)}">
-      ${tests.length ? `<div class="bar">${tests.slice(0, 5).map(t => `<button type="button" class="secondary" data-date="${t.start}" data-stage="${esc(t.stage)}">${esc(t.stage)} ${span(t)}</button>`).join("")}</div>` : `<small>공개된 다음 시험일이 없습니다. 예정일을 직접 넣어도 됩니다.</small>`}</div>
-    <div class="field"><label for="plan_start">계획 시작일</label><input type="date" id="plan_start" name="plan_start" value="${esc(e.plan_start)}"></div>
-    <div class="field"><label for="daily">하루에 풀 문제 수</label><input type="number" id="daily" name="daily" min="5" max="200" value="${e.daily}" required></div>
+      ${tests.length ? `<div class="bar">${tests.slice(0, 5).map(t => `<button type="button" class="secondary pick" data-date="${t.start}" data-stage="${esc(t.stage)}">${esc(t.stage)} ${near(t, o.today)}</button>`).join("")}</div>` : `<small>공개된 다음 시험일이 없습니다. 예정일을 직접 넣어도 됩니다.</small>`}</div>
+    <div class="pair"><div class="field"><label for="plan_start">계획 시작일</label><input type="date" id="plan_start" name="plan_start" value="${esc(e.plan_start)}"></div>
+    <div class="field"><label for="daily">하루에 풀 문제 수</label><input type="number" id="daily" name="daily" min="5" max="200" value="${e.daily}" required></div></div>
     <div class="field"><label for="subjects">과목 (한 줄에 하나)</label><textarea id="subjects" name="subjects">${esc(e.subjects.join("\n"))}</textarea><small>문제 은행의 과목 이름과 같아야 계획과 문제가 이어집니다.</small></div>
     <div class="bar between"><button>저장</button><button type="button" class="link" id="remove">내 시험에서 빼기</button></div></form>${other}`, () => {
     on("#practical", async () => { await api(`/exams/${current}P`, "PUT", { daily: 5 }); current += "P"; localStorage.setItem("exam", current); toast("실기를 넣었습니다. 시험일을 정해 주세요"); render(); });
@@ -239,11 +242,18 @@ async function plan() {
   const o = await api(`/exams/${current}/overview`), p = o.plan;
   if (!p.length) return head("학습 계획") + `<div class="card empty"><p>${o.exam.exam_date ? "시험일이 오늘이거나 지났습니다. 다음 시험일을 정해 주세요." : "시험일을 정하면 그날까지의 계획을 날짜별로 짜 드립니다."}</p><a class="button" href="#/mine">시험일 정하기</a></div>`;
   const past = p.filter(x => x.day < o.today), next = p.filter(x => x.day >= o.today);
-  const row = x => `<label><span class="bar"><input type="checkbox" data-day="${x.day}" ${x.done ? "checked" : ""}><span>${esc(x.subjects.join(", ") || x.task)}<small>${x.subjects.length ? esc(x.task) : ""}</small></span></span><span class="muted">${esc(x.phase)} · ${x.day === o.today ? "오늘" : day(x.day)}</span></label>`;
-  return [head("학습 계획", `${esc(o.qual.name)} ${esc(o.exam.stage)}, ${fullDay(o.exam.exam_date)} 시험. ${p.length}일 가운데 ${p.filter(x => x.done).length}일 끝냈습니다`, `<div class="dday"><b>${dday(diff(o.today, o.exam.exam_date))}</b></div>`) +
-    (past.length ? `<details><summary>지난 날 ${past.length}일</summary><div class="rows">${past.map(row).join("")}</div></details>` : "") +
-    `<div class="rows">${next.slice(0, 28).map(row).join("")}</div>${next.length > 28 ? `<details><summary>이후 ${next.length - 28}일</summary><div class="rows">${next.slice(28).map(row).join("")}</div></details>` : ""}`, () => {
-    on("[data-day]", async el => { try { await api(`/exams/${current}/plan-done`, "POST", { day: el.dataset.day, done: el.checked }); } catch (x) { el.checked = !el.checked; throw x; } }, "change");
+  const stages = list => list.reduce((out, x) => {   // 필답형과 도면은 번갈아 나오므로 한 단계로 본다
+    const key = /학습|도면 연습/.test(x.phase) ? "학습" : x.phase, last = out.at(-1);
+    last?.key === key ? last.days.push(x) : out.push({ key, days: [x] });
+    return out;
+  }, []);
+  const row = x => `<label class="${x.day === o.today ? "today" : ""}"><input type="checkbox" class="fill" data-day="${x.day}" ${x.done ? "checked" : ""}><span class="when">${x.day === o.today ? "오늘" : day(x.day)} <small>${"일월화수목금토"[new Date(x.day + "T00:00").getDay()]}</small></span><span>${esc(x.subjects.join(", ") || x.task)}</span><small>${x.subjects.length ? esc(x.task) : ""}</small></label>`;
+  const block = list => stages(list).map(g => `<section><div class="bar between stage"><h2>${esc([...new Set(g.days.map(x => x.phase))].join(" · "))}</h2><span class="muted">${g.days.length > 1 ? `${day(g.days[0].day)} ~ ${day(g.days.at(-1).day)}, ` : ""}${g.days.length}일</span></div><div class="rows plan">${g.days.map(row).join("")}</div></section>`).join("");
+  return [head("학습 계획", `${esc(o.qual.name)} ${esc(o.exam.stage)}, ${fullDay(o.exam.exam_date)} 시험`, `<div class="dday"><b>${dday(diff(o.today, o.exam.exam_date))}</b><span id="plan-done"></span></div>`) +
+    (past.length ? `<details><summary>지난 날 ${past.length}일</summary>${block(past)}</details>` : "") + block(next), () => {
+    const count = () => { $("#plan-done").textContent = `${p.length}일 가운데 ${$$("[data-day]:checked", view).length}일 끝냄`; };
+    count();
+    on("[data-day]", async el => { try { await api(`/exams/${current}/plan-done`, "POST", { day: el.dataset.day, done: el.checked }); count(); } catch (x) { el.checked = !el.checked; throw x; } }, "change");
   }];
 }
 
@@ -252,7 +262,7 @@ async function solveMenu() {
   if (!current) return head("문제 풀기") + noExam;
   const o = await api(`/exams/${current}/overview`);
   if (!o.questions) return head("문제 풀기", esc(o.qual.name + (o.practical ? " 실기" : ""))) + `<div class="card empty"><p>이 시험은 아직 문제가 없습니다.</p><a class="button" href="#/bank">문제 넣기</a></div>`;
-  return [head("문제 풀기", esc(o.qual.name + (o.practical ? " 실기" : ""))) + `<h2>과목별 연습</h2><div class="rows">${[{ name: "", total: o.questions, solved: o.subjects.reduce((a, s) => a + s.solved, 0), right: o.subjects.reduce((a, s) => a + s.right, 0) }, ...o.subjects].map(s => `<div><div>${esc(s.name || "전체 과목")}<small>${s.total}문제 가운데 ${s.solved}개 풀이${s.solved ? `, 정답률 ${Math.round(100 * s.right / s.solved)}%` : ""}</small></div><button class="secondary" data-start="practice" data-count="${o.exam.daily}" data-subject="${esc(s.name)}">${o.practical?.drawing === s.name ? "과제 1개 그리기" : `${Math.min(o.exam.daily, s.total)}문제 풀기`}</button></div>`).join("")}</div>
+  return [head("문제 풀기", esc(o.qual.name + (o.practical ? " 실기" : ""))) + `<h2>과목별 연습</h2><div class="rows">${[{ name: "", total: o.questions, solved: o.subjects.reduce((a, s) => a + s.solved, 0), right: o.subjects.reduce((a, s) => a + s.right, 0) }, ...o.subjects].map(s => `<div class="subject"><span>${esc(s.name || "전체 과목")}</span><span class="meter" aria-hidden="true"><i style="width:${s.total ? 100 * s.solved / s.total : 0}%"></i></span><small>${s.solved} / ${s.total} 풀이</small><small>${s.solved ? `정답률 ${Math.round(100 * s.right / s.solved)}%` : "기록 없음"}</small><button class="secondary" data-start="practice" data-count="${o.exam.daily}" data-subject="${esc(s.name)}">${o.practical?.drawing === s.name ? "과제 1개 그리기" : `${Math.min(o.exam.daily, s.total)}문제 풀기`}</button></div>`).join("")}</div>
     <section><h2>모의고사 기록</h2>${o.mocks.length ? `<div class="rows">${o.mocks.map(m => `<a class="row" href="#/session/${m.id}"><div>${m.score}점<small>${fullDay(m.at)}, ${m.total}문항 가운데 ${m.right}개 맞힘</small></div><span class="tag ${m.passed ? "ok" : "fail"}">${m.passed ? "합격선 통과" : "합격선 미달"}</span></a>`).join("")}</div>` : `<p class="muted">아직 본 모의고사가 없습니다.</p>`}<p><button data-start="mock">모의고사 응시</button></p></section>`, starters];
 }
 async function session([id]) {
@@ -336,7 +346,7 @@ function result(s) {
   const wrong = list.filter(q => q.chosen !== q.answer), right = list.filter(q => q.chosen === q.answer);
   return head(mock ? "모의고사 결과" : "풀이 결과", `${esc(s.name)}, ${r.total}문항 가운데 ${r.right}개 맞힘`, mock ? `<div class="dday"><b>${r.full ? `${r.points} / ${r.full}점` : `${r.score}점`}</b><span class="tag ${r.passed ? "ok" : "fail"}">${r.passed ? "합격선 통과" : "합격선 미달"}</span></div>` : "") +
     (mock && r.full ? `<p class="muted">필답형 ${r.full}점 가운데 60%인 ${r.full * .6}점을 합격선으로 봅니다${r.full < 100 ? ". 실제 합격은 작업형 점수를 더해 60점 이상입니다" : ""}</p>` : mock ? `<p class="muted">합격선: ${r.floor ? `과목당 ${r.floor}점 이상, ` : ""}평균 ${r.average}점 이상</p>` : "") +
-    (r.subjects.length ? `<div class="sheet">${r.subjects.map(x => `<div><b>${esc(x.name)}</b><span class="marks" aria-hidden="true">${list.filter(q => q.subject === x.name).slice(0, 60).map(q => `<i class="${q.chosen === q.answer ? "r" : q.chosen ? "w" : ""}"></i>`).join("")}</span><span class="n">${x.score}점${x.failed ? ` <span class="tag fail">과락</span>` : ""}</span></div>`).join("")}</div>` : `<div class="card empty">푼 문제가 없습니다.</div>`) +
+    (r.subjects.length ? `<div class="sheet">${r.subjects.map(x => `<div><b>${esc(x.name)}</b><span class="marks" aria-hidden="true">${tens(list.filter(q => q.subject === x.name).map(q => q.chosen === q.answer ? "r" : q.chosen ? "w" : ""))}</span><span class="n">${x.score}점${x.failed ? ` <span class="tag fail">과락</span>` : ""}</span></div>`).join("")}</div>` : `<div class="card empty">푼 문제가 없습니다.</div>`) +
     `<p class="bar"><a class="button" href="#/today">오늘 화면으로</a><a class="button secondary" href="#/solve">다른 문제 풀기</a></p>` +
     (wrong.length ? `<section><h2>다시 볼 문제 ${wrong.length}개</h2>${wrong.map(item).join("")}</section>` : "") + (right.length ? `<section><h2>맞힌 문제 ${right.length}개</h2>${right.map(item).join("")}</section>` : "");
 }
@@ -354,7 +364,7 @@ async function bank(_, qs) {
       <div class="field"><label for="text">또는 붙여넣기</label><textarea id="text" spellcheck="false"></textarea></div>
       <div class="field"><label for="source">출처</label><input id="source" maxlength="200" placeholder="책 이름이나 만든 사람"><small>직접 만들었거나 이용 허락을 받은 문제만 넣으세요.</small></div>
       <div class="bar"><button class="secondary" id="check">내용 확인</button><button id="add" disabled>문제 추가</button></div><div id="report" role="status"></div></details>
-    <form class="bar" id="f" style="margin-top:24px"><input type="search" name="q" value="${esc(q)}" placeholder="문제 내용" aria-label="문제 내용"><select name="subject" aria-label="과목"><option value="">전체 과목</option>${d.subjects.map(s => `<option ${s === subject ? "selected" : ""}>${esc(s)}</option>`).join("")}</select><button>찾기</button></form>
+    <form class="bar" id="f" style="margin-top:20px"><input type="search" name="q" value="${esc(q)}" placeholder="문제 내용" aria-label="문제 내용"><select name="subject" aria-label="과목"><option value="">전체 과목</option>${d.subjects.map(s => `<option ${s === subject ? "selected" : ""}>${esc(s)}</option>`).join("")}</select><button>찾기</button></form>
     <p class="muted">${d.total}문제</p>${d.items.map(x => `<details><summary>${brief(x.stem)}</summary>${codeOnly(x.stem)}${x.model ? `<p class="pre">${esc(x.model)}</p>` : `<ol>${x.choices.map((c, i) => `<li>${esc(c)}${i + 1 === x.answer ? " <b>(정답)</b>" : ""}</li>`).join("")}</ol>`}<p>${esc(x.explanation)}</p><div class="bar between"><span class="muted">${esc(x.subject)} · ${esc(x.source)}</span><button class="link" data-hide="${x.id}">이 문제 빼기</button></div></details>`).join("")}
     ${pages > 1 ? `<p class="bar">${page > 1 ? `<a class="button secondary" href="${esc(link(page - 1))}">이전</a>` : ""}<span class="muted">${page} / ${pages}</span>${page < pages ? `<a class="button secondary" href="${esc(link(page + 1))}">다음</a>` : ""}</p>` : ""}`, () => {
     on("#file", async el => {
@@ -393,6 +403,19 @@ async function render() {
     view.dataset.route = location.hash;
   } catch (e) { clearTimeout(wait); if (my === viewNo) view.innerHTML = `<div class="card empty"><p>${esc(e.message)}</p><button onclick="render()">다시 시도</button></div>`; }
 }
+/* ---------- 로그인 (테스트) ---------- */
+const G = `<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+async function account() {
+  const { user, mode } = await api("/auth/me"), box = $("#account");
+  box.innerHTML = user ? `<div><b>${esc(user.name)}</b><small>${esc(user.email)}</small></div><button type="button" class="link" id="logout">로그아웃</button>`
+    : mode === "google" ? `<a class="button secondary" href="/api/auth/google">${G}Google로 로그인</a>`
+    : `<button type="button" class="secondary" id="test-login">테스트 로그인</button>`;
+  const act = (id, path) => { if ($(id)) $(id).onclick = async () => { try { await api(path, "POST"); await account(); } catch (x) { toast(x.message); } }; };
+  act("#logout", "/auth/logout"); act("#test-login", "/auth/test");
+}
+const loginError = { expired: "로그인 시간이 지났습니다. 다시 눌러 주세요", cancelled: "로그인을 취소했습니다", failed: "구글 로그인을 마치지 못했습니다", denied: "로그인이 허용된 이메일이 아닙니다" }[new URLSearchParams(location.search).get("login")];
+if (loginError) { toast(loginError); history.replaceState(null, "", "/" + location.hash); }
+account().catch(x => toast(x.message));
 addEventListener("hashchange", render);
 addEventListener("keydown", e => keyHandler?.(e));
 $("#exam-select").onchange = e => { current = e.target.value; localStorage.setItem("exam", current); /^#\/(session|qual|find|calendar)/.test(location.hash) ? go("#/today") : render(); };

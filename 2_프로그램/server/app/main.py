@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, db, qnet, study
+from . import auth, config, db, qnet, study
 
 STATIC = config.ROOT / "app" / "static"
 
@@ -35,6 +35,7 @@ async def lifespan(_):
 
 
 app = FastAPI(title="합격노트", lifespan=lifespan)
+app.include_router(auth.router)
 
 
 @app.middleware("http")
