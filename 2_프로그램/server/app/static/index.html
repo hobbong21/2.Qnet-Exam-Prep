@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>합격노트</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="app-head">
+  <a class="brand" href="#/today"><img src="/static/icon.svg" alt="" width="28" height="28"><b>합격노트</b></a>
+  <button type="button" id="menu-btn" class="secondary" aria-expanded="false" aria-controls="app-nav">메뉴</button>
+  <nav id="app-nav" aria-label="주 메뉴">
+    <label class="switch" hidden>준비 중인 시험<select id="exam-select"></select></label>
+    <div class="nav-label">공부</div>
+    <a href="#/today" data-tab="today">오늘</a>
+    <a href="#/solve" data-tab="solve">문제 풀기</a>
+    <a href="#/plan" data-tab="plan">학습 계획</a>
+    <a href="#/bank" data-tab="bank">문제 은행</a>
+    <div class="nav-label">시험</div>
+    <a href="#/find" data-tab="find">시험 찾기</a>
+    <a href="#/mine" data-tab="mine">내 시험 설정</a>
+  </nav>
+  <p class="source">종목·일정: 한국산업인력공단 공공데이터.<br>접수 전에는 <a href="https://www.q-net.or.kr" target="_blank" rel="noopener">Q-net</a> 공고를 확인하세요.</p>
+</header>
+<main id="view" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
