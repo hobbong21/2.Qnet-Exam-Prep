@@ -7,6 +7,7 @@
   --line: rgba(31, 29, 34, .12); --line-2: rgba(31, 29, 34, .28);
   --ink: #1f1d22; --on-ink: #fff; --omr: #b8375c; --omr-line: #dfa3b3; --omr-bg: #fdf3f5;
   --ok: #15703a; --ok-bg: #e9f4ed; --fail: #a8321a; --fail-bg: #fbece7; --warn: #855605; --warn-bg: #fbf2dd;
+  --cal-1: #1d5c9c; --cal-1-bg: #e6f0fa; --cal-2: #15703a; --cal-2-bg: #e4f3ea; --on-cal: #fff;   /* 일정: 1 필기, 2 실기 */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -14,5 +15,6 @@
     --line: rgba(238, 235, 239, .12); --line-2: rgba(238, 235, 239, .3);
     --ink: #eeebef; --on-ink: #1a181c; --omr: #ee8fa8; --omr-line: #7d4454; --omr-bg: #2a1d22;
     --ok: #74cf98; --ok-bg: #1b2f23; --fail: #f29a80; --fail-bg: #3a221b; --warn: #e6bb64; --warn-bg: #332919;
+    --cal-1: #8dbff0; --cal-1-bg: #1a2a3a; --cal-2: #74cf98; --cal-2-bg: #1b2f23; --on-cal: #14171a;
   }
 }

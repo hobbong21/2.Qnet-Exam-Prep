@@ -37,6 +37,14 @@ async def lifespan(_):
 app = FastAPI(title="합격노트", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def always_check(request, call_next):
+    """화면 파일이 바뀌면 브라우저가 옛 파일을 쓰지 않고 바로 새로 받게 한다."""
+    r = await call_next(request)
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -114,6 +122,25 @@ def qual_detail(jm_cd: str, refresh: bool = False):
         mine = {r[0] for r in con.execute("SELECT jm_cd FROM my_exams WHERE jm_cd IN (?,?)", (q["jm_cd"], q["jm_cd"] + "P"))}
         q.update(mine=q["jm_cd"] in mine, has_practical=has_practical(q), mine_practical=q["jm_cd"] + "P" in mine)
     return {"qual": q, "schedule": qnet.schedule(q, refresh), "info": qnet.info(q, refresh), "practical": qnet.practical(q["jm_cd"], date.today()), "today": date.today().isoformat()}
+
+
+# ---------- 전체 일정 ----------
+
+@app.get("/api/calendar")
+def calendar():
+    return {**qnet.calendar(), "sync": qnet.SYNC, "today": date.today().isoformat()}
+
+
+@app.get("/api/calendar/sync")
+def sync_status():
+    return qnet.SYNC
+
+
+@app.post("/api/calendar/sync")
+def sync_calendar(everything: bool = False):
+    """오래되었거나 아직 없는 일정을 뒤에서 받는다."""
+    qnet.start_sync(everything)
+    return qnet.SYNC
 
 
 # ---------- 내 시험 ----------

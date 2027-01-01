@@ -114,6 +114,99 @@ async function qual([code]) {
   }];
 }
 
+/* ---------- 시험 일정 ---------- */
+const calPick = { month: "", scope: "", grade: "", q: "", pass: false, always: true };   // 다른 화면에 다녀와도 고른 것이 남는다
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const shift = (s, n) => { const [y, m, d] = s.split("-").map(Number); return isoDay(new Date(y, m - 1, d + n)); };
+const second = e => !["필기", "1차"].includes(e.stage);   // 실기·면접·2차·3차
+const evClass = e => `ev ${second(e) ? "p" : ""} ${e.kind === "시험" ? "test" : e.kind === "발표" ? "pass" : ""}`;
+const mmdd = s => `${+s.slice(5, 7)}.${+s.slice(8, 10)}`;
+async function calendar() {
+  let d = await api("/calendar"), groups = [];
+  const c = calPick, mineCodes = new Set(exams.map(e => e.jm_cd.replace(/P$/, "")));
+  c.month ||= d.today.slice(0, 7);
+  if (c.scope && !mineCodes.size) c.scope = "";
+  const fits = code => { const q = d.quals[code]; return (!c.scope || mineCodes.has(code)) && (!c.grade || q.grade === c.grade) && c.q.toLowerCase().split(/\s+/).every(w => q.name.toLowerCase().includes(w)); };
+  const links = codes => `<div class="names-list">${codes.map(x => `<a href="#/qual/${esc(x)}">${esc(d.quals[x].name)}</a>`).join("")}</div>`;
+  const shown = () => d.events.filter(e => (c.pass || e.kind !== "발표") && (c.always || !e.round.startsWith("상시"))).map(e => ({ ...e, codes: e.codes.filter(fits) })).filter(e => e.codes.length);
+  const title = g => c.scope || c.q && g.codes.size <= 3 ? [...g.codes].map(x => d.quals[x].name).join(", ") : g.rounds.map(r => r.round).join(", ");
+  function draw() {
+    const [y, m] = c.month.split("-").map(Number), first = isoDay(new Date(y, m - 1, 1)), last = isoDay(new Date(y, m, 0));
+    const from = shift(first, -new Date(y, m - 1, 1).getDay()), by = new Map();
+    for (const e of shown()) {   // 단계와 날짜가 같은 회차는 막대 하나로
+      const k = [e.start, e.end, e.stage, e.kind].join();
+      if (!by.has(k)) by.set(k, { ...e, rounds: [], codes: new Set() });
+      by.get(k).rounds.push(e); e.codes.forEach(x => by.get(k).codes.add(x));
+    }
+    groups = [...by.values()].sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
+    const star = g => !c.scope && [...g.codes].some(x => mineCodes.has(x)) ? "★ " : "";
+    const text = g => `${star(g)}${g.stage} ${g.kind} · ${title(g)}`;
+    const weeks = [];
+    for (let w = from; w <= last; w = shift(w, 7)) {
+      const end = shift(w, 6);
+      weeks.push(`<div class="week">${[0, 1, 2, 3, 4, 5, 6].map(i => { const x = shift(w, i); return `<div class="d ${x < first || x > last ? "out" : ""} ${x === d.today ? "now" : ""}" style="grid-column:${i + 1}"><b>${+x.slice(8)}</b></div>`; }).join("")}${groups.map((g, i) => {
+        if (g.start > end || g.end < w) return "";
+        const a = Math.max(0, diff(w, g.start)), b = Math.min(6, diff(w, g.end));
+        return `<button type="button" class="${evClass(g)} ${g.start < w ? "from" : ""} ${g.end > end ? "to" : ""} ${a === b ? "one" : ""}" style="grid-column:${a + 1}/${b + 2}" data-ev="${i}" title="${esc(`${text(g)} (${mmdd(g.start)}~${mmdd(g.end)}, ${g.codes.size}종목)`)}">${esc(text(g))}</button>`;
+      }).join("")}</div>`);
+    }
+    const inMonth = groups.map((g, i) => [g, i]).filter(([g]) => g.start <= last && g.end >= first);
+    const none = d.empty.filter(fits), count = new Set(inMonth.flatMap(([g]) => [...g.codes])).size;
+    $("#cal").innerHTML = `<div class="bar between"><div class="bar cal-nav"><button type="button" class="secondary" data-move="-1" aria-label="이전 달">‹</button><h2 aria-live="polite">${y}년 ${m}월</h2><button type="button" class="secondary" data-move="1" aria-label="다음 달">›</button><button type="button" class="secondary" data-move="0">오늘</button></div><span class="muted">이 달에 일정이 있는 종목 ${count}개</span></div>
+      <div class="legend" style="margin:16px 0 8px"><span class="chip ev">필기 접수</span><span class="chip ev test">필기 시험</span><span class="chip ev p">실기 접수</span><span class="chip ev p test">실기 시험</span><span>1차는 필기 색, 2차 · 3차 · 면접은 실기 색입니다${mineCodes.size && !c.scope ? ". ★ 내 시험이 들어 있는 일정" : ""}</span></div>
+      ${inMonth.length ? "" : `<p class="note">이 달에는 조건에 맞는 일정이 없습니다.</p>`}
+      <div class="cal"><div class="week names">${[..."일월화수목금토"].map(x => `<span>${x}</span>`).join("")}</div>${weeks.join("")}</div>
+      <div class="agenda">${inMonth.map(([g, i]) => `<button type="button" data-ev="${i}"><span class="chip ${evClass(g)}">${esc(g.stage)} ${esc(g.kind)}</span><span>${g.start === g.end ? mmdd(g.start) : `${mmdd(g.start)} ~ ${mmdd(g.end)}`}<small>${star(g)}${esc(title(g))} · ${g.codes.size}종목</small></span></button>`).join("")}</div>
+      ${none.length ? `<section><details ${c.q || c.scope ? "open" : ""}><summary>공단이 아직 일정을 공개하지 않은 종목 ${none.length}개</summary>${links(none)}</details></section>` : ""}`;
+    $$("[data-move]", view).forEach(b => b.onclick = () => { const n = +b.dataset.move; c.month = n ? isoDay(new Date(y, m - 1 + n, 1)).slice(0, 7) : d.today.slice(0, 7); draw(); $(`[data-move="${n}"]`).focus(); });
+    $$("[data-ev]", view).forEach(b => b.onclick = () => open(groups[+b.dataset.ev]));
+  }
+  const few = codes => esc(codes.length > 2 ? `${codes.length}종목만` : codes.map(x => d.quals[x].name).join(", "));
+  function open(g) {
+    const box = $("#cal-box");
+    box.innerHTML = `<div class="bar between"><h2 style="margin:0"><span class="chip ${evClass(g)}">${esc(g.stage)} ${esc(g.kind)}</span> ${span(g)}</h2><button type="button" class="secondary" id="close">닫기</button></div>${g.rounds.map(r => {
+      const all = d.events.filter(e => e.round === r.round && e.codes.some(x => r.codes.includes(x)));
+      return `<section><h2>${esc(r.round)} · ${r.codes.length}종목</h2><div class="rows">${all.map(e => `<div><span class="chip ${evClass(e)}">${esc(e.stage)} ${esc(e.kind)}</span><span>${span(e)}${r.codes.every(x => e.codes.includes(x)) ? "" : ` <span class="muted">(${few(r.codes.filter(x => e.codes.includes(x)))})</span>`}</span></div>`).join("")}</div>${links(r.codes)}</section>`;
+    }).join("")}`;
+    $("#close").onclick = () => box.close();
+    $$("a", box).forEach(a => a.onclick = () => box.close());
+    box.showModal(); box.scrollTop = 0;
+  }
+  const grades = ["기술사", "기능장", "기사", "산업기사", "기능사", "서비스", "전문자격"];
+  const sync = s => {
+    if (!$("#sync")) return;
+    $("#sync").innerHTML = s.running ? `<p class="note">전체 종목의 일정을 Q-net에서 받고 있습니다. ${s.total}건 가운데 ${s.done}건</p>` : d.waiting.length ? `<p class="note">${d.waiting.length}개 종목의 일정을 받지 못했습니다. 일정 갱신을 눌러 다시 받아 주세요.</p>` : s.failed ? `<p class="note">${s.failed}건은 새로 받지 못해 전에 받은 일정을 보여 줍니다.</p>` : "";
+    $("#sync-now").disabled = s.running;
+  };
+  const watch = s => {
+    sync(s); clearInterval(timer);
+    if (!s.running) return;
+    const my = viewNo;
+    timer = setInterval(async () => {
+      try {
+        const now = await api("/calendar/sync");
+        if (my !== viewNo) return;
+        if (!now.running) { clearInterval(timer); const fresh = await api("/calendar"); if (my !== viewNo) return; d = fresh; draw(); }
+        sync(now);
+      } catch { /* 다음 차례에 다시 묻는다 */ }
+    }, 2000);
+  };
+  return [head("시험 일정", `Q-net 전체 ${Object.keys(d.quals).length}개 종목의 접수 · 필기 · 실기 일정`, `<button class="secondary" id="sync-now">일정 갱신</button>`) + `<div id="sync" role="status"></div>
+    <form class="bar cal-filter" id="f"><select name="scope" aria-label="범위"><option value="">전체 시험</option><option value="mine" ${c.scope ? "selected" : ""} ${mineCodes.size ? "" : "disabled"}>내 시험만</option></select>
+      <select name="grade" aria-label="등급"><option value="">전체 등급</option>${grades.map(g => `<option ${g === c.grade ? "selected" : ""}>${g}</option>`).join("")}</select>
+      <input type="search" name="q" value="${esc(c.q)}" placeholder="종목 이름" aria-label="종목 이름">
+      <label><input type="checkbox" name="always" ${c.always ? "checked" : ""}> 상시 시험</label><label><input type="checkbox" name="pass" ${c.pass ? "checked" : ""}> 합격 발표</label></form>
+    <div id="cal"></div><dialog id="cal-box" aria-label="일정 자세히"></dialog>`, () => {
+    const pick = () => { const f = $("#f"); Object.assign(c, { scope: f.scope.value, grade: f.grade.value, q: f.q.value.trim(), always: f.always.checked, pass: f.pass.checked }); draw(); };
+    $("#f").oninput = pick; $("#f").onsubmit = e => { e.preventDefault(); pick(); };
+    $("#sync-now").onclick = async () => { try { watch(await api("/calendar/sync?everything=true", "POST")); } catch (x) { toast(x.message); } };
+    $("#cal-box").onclick = e => { if (e.target.id === "cal-box") e.target.close(); };
+    draw();
+    const my = viewNo;
+    api("/calendar/sync", "POST").then(s => { if (my === viewNo) watch(s); }).catch(x => toast(x.message));   // 없거나 일주일 지난 것만 받는다
+  }];
+}
+
 /* ---------- 내 시험 설정 ---------- */
 async function mine() {
   if (!current) return head("내 시험 설정") + noExam;
@@ -280,7 +373,7 @@ async function bank(_, qs) {
 }
 
 /* ---------- 화면 이동 ---------- */
-const routes = { today, find, qual, mine, plan, solve: solveMenu, session, bank };
+const routes = { today, calendar, find, qual, mine, plan, solve: solveMenu, session, bank };
 async function render() {
   const my = ++viewNo;
   clearInterval(timer); keyHandler = null;
@@ -302,6 +395,6 @@ async function render() {
 }
 addEventListener("hashchange", render);
 addEventListener("keydown", e => keyHandler?.(e));
-$("#exam-select").onchange = e => { current = e.target.value; localStorage.setItem("exam", current); /^#\/(session|qual|find)/.test(location.hash) ? go("#/today") : render(); };
+$("#exam-select").onchange = e => { current = e.target.value; localStorage.setItem("exam", current); /^#\/(session|qual|find|calendar)/.test(location.hash) ? go("#/today") : render(); };
 $("#menu-btn").onclick = e => e.target.setAttribute("aria-expanded", $("#app-head").classList.toggle("open"));
 render();

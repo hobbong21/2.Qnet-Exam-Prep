@@ -2,7 +2,9 @@
 import html
 import json
 import re
+import threading
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import httpx
@@ -196,13 +198,101 @@ def cached(jm_cd: str, part: str, load, refresh: bool = False) -> dict:
     return {"data": data, "fetched_at": at, "stale": False}
 
 
+def load_schedule(qual: dict) -> list[dict]:
+    if qual["kind"] == "국가전문자격":
+        return professional_rounds(fetch("InquiryTestDatesNationalProfessionalQualificationSVC/getList", seriesCd=qual["series_cd"]))
+    return technical_rounds(fetch("InquiryTestInformationNTQSVC/getJMList", jmCd=qual["jm_cd"]),
+                            "면접" if qual["grade"] == "기술사" else "실기")
+
+
 def schedule(qual: dict, refresh: bool = False) -> dict:
-    def load():
-        if qual["kind"] == "국가전문자격":
-            return professional_rounds(fetch("InquiryTestDatesNationalProfessionalQualificationSVC/getList", seriesCd=qual["series_cd"]))
-        return technical_rounds(fetch("InquiryTestInformationNTQSVC/getJMList", jmCd=qual["jm_cd"]),
-                                "면접" if qual["grade"] == "기술사" else "실기")
-    return cached(qual["jm_cd"], "schedule", load, refresh)
+    return cached(qual["jm_cd"], "schedule", lambda: load_schedule(qual), refresh)
+
+
+# ---------- 전체 일정 (달력) ----------
+
+SYNC = {"running": False, "done": 0, "total": 0, "failed": 0}
+_sync_lock = threading.Lock()
+
+
+def sync_due(everything: bool = False) -> list[list[dict]]:
+    """일정을 새로 받을 종목 묶음. 전문자격은 같은 계열끼리 일정이 같아 한 번만 묻는다."""
+    limit = (datetime.now() - timedelta(days=config.CALENDAR_DAYS)).isoformat(timespec="seconds")
+    with db.connect() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT q.*, c.fetched_at FROM quals q LEFT JOIN qual_cache c ON c.jm_cd=q.jm_cd AND c.part='schedule' ORDER BY q.jm_cd")]
+    groups: dict = {}
+    for q in rows:
+        groups.setdefault(q["series_cd"] if q["kind"] == "국가전문자격" else "T" + q["jm_cd"], []).append(q)
+    return [g for g in groups.values() if everything or any((q["fetched_at"] or "") < limit for q in g)]
+
+
+def start_sync(everything: bool = False) -> threading.Thread | None:
+    """뒤에서 받기 시작한다. 이미 받고 있거나 받을 것이 없으면 아무 일도 하지 않는다."""
+    with _sync_lock:
+        groups = [] if SYNC["running"] else sync_due(everything)
+        if not groups:
+            return None
+        SYNC.update(running=True, done=0, total=len(groups), failed=0)
+    t = threading.Thread(target=_sync, args=(groups,), daemon=True)
+    t.start()
+    return t
+
+
+def _sync(groups: list[list[dict]]):
+    def one(group):
+        ok = False
+        try:
+            got = cached(group[0]["jm_cd"], "schedule", lambda: load_schedule(group[0]), refresh=True)
+            ok = not got["stale"]
+            if ok and len(group) > 1:
+                data = json.dumps(got["data"], ensure_ascii=False)
+                with db.connect() as con:
+                    con.executemany("INSERT OR REPLACE INTO qual_cache VALUES (?,'schedule',?,?)",
+                                    [(q["jm_cd"], data, got["fetched_at"]) for q in group[1:]])
+        finally:
+            with _sync_lock:
+                SYNC["done"] += 1
+                SYNC["failed"] += not ok
+    try:
+        with ThreadPoolExecutor(6) as pool:   # 공공 서버에 무리를 주지 않게 여섯 개씩
+            for f in [pool.submit(one, g) for g in groups]:
+                f.exception()
+    finally:
+        with _sync_lock:
+            SYNC["running"] = False
+
+
+def round_label(qual: dict, name: str) -> str:
+    """'2027년 정기 기사 1회' → '기사·산업기사 1회', 변리사의 '2027년도 64회 1차' → '변리사 64회'"""
+    name = re.sub(r"^\d{4}년도?\s*", "", name)
+    if qual["kind"] == "국가전문자격":
+        return f"{qual['grade']} {re.sub(r'(회)\s+\S+$', r'\1', name)}"
+    return re.sub(r"^정기\s*", "", re.sub(r"(?<!산업)기사(?= \d+회)", "기사·산업기사", name))   # 두 등급이 한 회차로 시행된다
+
+
+def calendar() -> dict:
+    """받아 둔 모든 종목의 일정. 회차와 날짜가 같은 종목은 한 줄로 묶는다."""
+    with db.connect() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT q.*, c.data, c.fetched_at FROM quals q LEFT JOIN qual_cache c ON c.jm_cd=q.jm_cd AND c.part='schedule' ORDER BY q.name")]
+    events, names, empty, waiting = {}, {}, [], []
+    for q in rows:
+        names[q["jm_cd"]] = {"name": q["name"], "grade": "전문자격" if q["kind"] == "국가전문자격" else q["grade"]}
+        rounds = json.loads(q["data"]) if q["data"] else None
+        if not rounds:
+            (waiting if rounds is None else empty).append(q["jm_cd"])
+            continue
+        for r in rounds:
+            label = round_label(q, r["name"])
+            for e in r["events"]:
+                key = (e["start"], e["end"], e["stage"], e["kind"], label)
+                codes = events.setdefault(key, [])
+                if q["jm_cd"] not in codes:
+                    codes.append(q["jm_cd"])
+    return {"events": [dict(zip(("start", "end", "stage", "kind", "round"), k), codes=v) for k, v in sorted(events.items())],
+            "quals": names, "empty": empty, "waiting": waiting,
+            "oldest": min((q["fetched_at"] for q in rows if q["fetched_at"]), default=None)}
 
 
 def info(qual: dict, refresh: bool = False) -> dict:
